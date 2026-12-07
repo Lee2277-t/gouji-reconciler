@@ -1,4 +1,4 @@
-name: pages
+﻿name: pages
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -32,3 +33,4 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+
