@@ -1,14 +1,17 @@
 # 勾稽助手
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Lee2277-t/gouji-reconciler?include_prereleases&label=release)](https://github.com/Lee2277-t/gouji-reconciler/releases/latest)
+[![Pages](https://img.shields.io/badge/Pages-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2ea44f)](https://lee2277-t.github.io/gouji-reconciler/)
+
 把**明细表 → 科目余额表 → 试算表/报表**三级勾起来，逐项对账，把差异、未映射科目、单边项目一次列全。
 
-双击 `index.html` 就能用。不用装软件、不联网，客户数据不出你这台电脑。
+**[在线试用（免安装）](https://lee2277-t.github.io/gouji-reconciler/)** · **[下载最新版 ZIP](https://github.com/Lee2277-t/gouji-reconciler/releases/latest)** · 双击 `index.html` 也能用：不用装软件、不联网，客户数据不出你这台电脑。
 
 ![勾稽助手界面](docs/preview.png)
 
-**不想下载？** [在线试用](https://lee2277-t.github.io/awesome-lee2277/tools/gouji/)（同一份代码，纯前端，文件只在浏览器里读）
+**不想读文档？** 下载 ZIP → 解压 → 双击 `index.html`，就这样。仓库里也有 `index.html`，直接打开同样是完整功能。
 
-**不想读文档？** [下载最新版 ZIP](../../releases/latest) → 解压 → 双击 index.html，就这样。仓库里也有 index.html，直接打开同样是完整功能。
 ---
 
 ## 为什么需要它
@@ -177,3 +180,4 @@ MIT。可自由使用、修改、分发；保留版权与许可声明即可。
 ---
 
 更多离线小工具（审计、文档、系统）见 [awesome-lee2277](https://github.com/Lee2277-t/awesome-lee2277)。
+六个工具一次下齐：[审计工具包 v1.0](https://github.com/Lee2277-t/awesome-lee2277/releases/tag/v1.0-toolbox)。
