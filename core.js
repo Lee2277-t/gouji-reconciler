@@ -7,7 +7,7 @@
  *   2. 映射表只认它认识的编码；认不出的科目必须报出来，绝不默认归零或猜。
  *   3. 每个报表项目都记住「由哪些科目汇总而来」，差异可以一路查到科目。
  *
- * 许可：AGPL-3.0
+ * 许可：MIT
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
