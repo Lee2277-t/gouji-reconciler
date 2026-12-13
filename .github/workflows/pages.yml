@@ -38,3 +38,21 @@ jobs:
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: run regression suites
+        run: |
+          fail=0
+          # real 套件在未设置 GOUJI_REAL_FILES 时自打印「跳过」并以 0 退出
+          for s in core fixes fixes2 fixes3 fixes4 detail limits export ui-smoke real; do
+            echo "::group::$s"
+            node "test/$s.test.js" || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
+
