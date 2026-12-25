@@ -1,0 +1,8 @@
+# gouji-reconciler
+
+> Offline browser utility for three-tier accounting reconciliation: detail ledgers -> trial balance / account balance sheet -> financial statement line items, flagging missing accounts, duplicates, and one-sided differences. Zero data uploads.
+
+## Usage
+
+- Live demo: https://lee2277-t.github.io/gouji-reconciler/
+- Entry: open `index.html` locally (or download `audit-toolbox-v1.2.zip`)
