@@ -75,8 +75,12 @@ const XLSX = require(path.join(__dirname, '..', 'vendor', 'xlsx.full.min.js'));
 const Core = require(path.join(__dirname, '..', 'core.js'));
 
 // FileReader 桩：这个测试不真的读文件
+const readers = new Map();
 function FileReader() {}
-FileReader.prototype.readAsArrayBuffer = function () {};
+FileReader.prototype.readAsArrayBuffer = function (file) {
+  if (file.name === 'sync-fail.xlsx') throw Error('synthetic read failure');
+  readers.set(file.name, this);
+};
 
 const sandbox = {
   window: { localStorage, document },
@@ -155,7 +159,73 @@ try {
   ok(false, '底稿装配失败：' + e.message);
 }
 
-/* ---------------- 汇总 ---------------- */
+/* ---------------- 连续选择文件：旧回调和未读取的明细不能成为交付结果 ---------------- */
+function selectFile(id, name) {
+  const el = document.getElementById(id);
+  el.files = [{ name }];
+  (el._handlers.change || []).forEach(fn => fn({ target: el }));
+}
+function finishFile(name, rows, sheet) {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), sheet || '合成表');
+  const reader = readers.get(name);
+  reader.result = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  reader.onload();
+}
+function settle() { return new Promise(resolve => setImmediate(resolve)); }
+async function runReadChecks() {
+  const bsRows = [['科目编码','科目名称','期末余额'],['1002','银行存款',100]];
+  selectFile('bsFile','old.xlsx');
+  ok(document.getElementById('genBtn').disabled, '开始读新余额表时立即禁用旧导出');
+  selectFile('bsFile','new.xlsx');
+  finishFile('new.xlsx',bsRows,'新余额表');
+  await settle();
+  ok(document.getElementById('bsInfo').textContent.includes('new.xlsx'), '新选择先完成');
+  finishFile('old.xlsx',bsRows,'旧余额表');
+  await settle();
+  ok(document.getElementById('bsInfo').textContent.includes('new.xlsx'), '迟到旧余额表不能覆盖新文件');
+
+  selectFile('stFile','st-old.xlsx');
+  selectFile('stFile','st-new.xlsx');
+  finishFile('st-new.xlsx',[['项目','金额'],['货币资金',100]],'新报表');
+  await settle();
+  readers.get('st-old.xlsx').onerror();
+  await settle();
+  ok(document.getElementById('stInfo').textContent.includes('st-new.xlsx'), '迟到旧报表的失败不能清空新报表');
+
+  document.getElementById('demoBtn').click();
+  selectFile('dtFile','bad-detail.xlsx');
+  ok(document.getElementById('genBtn').disabled, '正在读明细时不允许导出旧明细');
+  ok(document.getElementById('detailBox').innerHTML === '', '加载新明细立即清掉旧结果');
+  readers.get('bad-detail.xlsx').onerror();
+  await settle();
+  ok(document.getElementById('genBtn').disabled, '已选择的明细读取失败不得静默改为两级导出');
+  ok(document.getElementById('detailBox').innerHTML === '', '失败明细没有遗留旧内容');
+  document.getElementById('dtRemoveBtn').click();
+  ok(!document.getElementById('genBtn').disabled, '明确移除明细后可导出两级勾稽');
+
+  selectFile('bsFile','late-demo.xlsx');
+  document.getElementById('demoBtn').click();
+  finishFile('late-demo.xlsx',bsRows,'晚到文件');
+  await settle();
+  ok(document.getElementById('bsInfo').textContent.includes('示例-'), '示例操作失效化旧读取');
+  ok(!document.getElementById('genBtn').disabled, '示例恢复完整可导出');
+
+  selectFile('dtFile','sync-fail.xlsx');
+  await settle();
+  ok(document.getElementById('genBtn').disabled && /读不了/.test(document.getElementById('dtInfo').textContent),
+    '同步FileReader失败也明确阻断导出');
+  document.getElementById('dtRemoveBtn').click();
+  ok(!document.getElementById('genBtn').disabled, '同步失败后用户可明确恢复两级');
+
+  selectFile('dtFile','abort.xlsx');
+  readers.get('abort.xlsx').onabort();
+  await settle();
+  ok(document.getElementById('genBtn').disabled && /取消/.test(document.getElementById('dtInfo').textContent),
+    '取消读取不能留下旧结果');
+}
+
+runReadChecks().then(() => {
 console.log('\n' + '='.repeat(56));
 if (fails.length) {
   console.log('失败 ' + fails.length + ' / ' + count + ' 项：');
@@ -164,3 +234,5 @@ if (fails.length) {
 }
 console.log('界面冒烟全部通过：' + count + ' 项断言');
 console.log('='.repeat(56));
+
+}).catch(err => { console.error(err); process.exitCode = 1; });

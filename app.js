@@ -14,10 +14,39 @@
     agg: null,
     cmp: null,
     overrides: {},
-    verdict: null
+    verdict: null,
+    dt: null,
+    dtRequested: false,
+    detailCmp: null
   };
 
   var MAP_KEY = 'gouji.map.v1';
+  // 每类文件只认最新一次选择。等待读盘期间不能拿旧勾稽结果导出。
+  var readVersion = { bs: 0, st: 0, dt: 0 };
+  var loading = { bs: false, st: false, dt: false };
+  function beginRead(kind) { loading[kind] = true; return ++readVersion[kind]; }
+  function finishRead(kind, version) {
+    if (version !== readVersion[kind]) return false;
+    loading[kind] = false;
+    return true;
+  }
+  function resetReads() {
+    Object.keys(readVersion).forEach(function (kind) {
+      readVersion[kind]++;
+      loading[kind] = false;
+    });
+  }
+  function anyLoading() { return loading.bs || loading.st || loading.dt; }
+  function canExport() {
+    return !anyLoading() && !!(state.agg && state.cmp) &&
+      (!state.dtRequested || !!(state.dt && state.detailCmp));
+  }
+  function clearResults() {
+    state.agg = null; state.cmp = null; state.detailCmp = null; state.verdict = null;
+    ['statsBox', 'diffBox', 'unmappedBox', 'detailBox'].forEach(function (id) { $(id).innerHTML = ''; });
+    $('genBtn').disabled = true;
+    $('genInfo').textContent = '';
+  }
 
   function esc(s) {
     return String(s === null || s === undefined ? '' : s)
@@ -44,7 +73,9 @@
 
   function readWorkbook(file) {
     return new Promise(function (resolve) {
-      var reader = new FileReader();
+      var reader;
+      function failed(message) { resolve({ fileName: file.name, ok: false, error: message }); }
+      try { reader = new FileReader(); } catch (err) { failed('读不了这个文件'); return; }
       reader.onload = function () {
         try {
           var wb = XLSX.read(new Uint8Array(reader.result), { type: 'array', cellDates: false });
@@ -53,8 +84,9 @@
           resolve({ fileName: file.name, ok: false, error: err.message });
         }
       };
-      reader.onerror = function () { resolve({ fileName: file.name, ok: false, error: '读不了这个文件' }); };
-      reader.readAsArrayBuffer(file);
+      reader.onerror = function () { failed('读不了这个文件'); };
+      reader.onabort = function () { failed('文件读取已取消'); };
+      try { reader.readAsArrayBuffer(file); } catch (err) { failed('读不了这个文件'); }
     });
   }
 
@@ -115,36 +147,28 @@
   /** 读文件失败/认不出表头：把上一步的结果全部清掉，别让人对着旧数字做判断 */
   function clearAll(msg) {
     state.bs = null;
-    state.agg = null;
-    state.cmp = null;
-    state.detailCmp = null;
+    clearResults();
     $('bsInfo').textContent = msg || '';
     $('bsSummary').classList.add('hidden');
     $('bsPanel').classList.add('hidden');
     $('bsMapTable').classList.add('hidden');
-    $('statsBox').innerHTML = '';
-    $('diffBox').innerHTML = '';
-    $('unmappedBox').innerHTML = '';
-    $('detailBox').innerHTML = '';
-    $('genBtn').disabled = true;
-    $('genInfo').textContent = '';
   }
 
   function clearStatement(msg) {
     state.st = null;
-    state.cmp = null;
+    clearResults();
     $('stInfo').textContent = msg || '';
     $('stSummary').classList.add('hidden');
     $('stPanel').classList.add('hidden');
-    $('diffBox').innerHTML = '';
-    $('statsBox').innerHTML = '';
-    $('genBtn').disabled = true;
   }
 
   /* ================= 科目余额表 ================= */
 
   function loadBalanceSheet(file) {
+    var version = beginRead('bs');
+    clearAll('正在读取：' + file.name);
     readWorkbook(file).then(function (res) {
+      if (!finishRead('bs', version)) return;
       if (!res.ok) { clearAll('读不了：' + res.error); return; }
       var pick = pickBalanceSheet(res.wb);
       if (!pick || pick.header.rowIndex < 0) {
@@ -172,6 +196,8 @@
       $('bsInfo').textContent = res.fileName + ' · ' + pick.name;
       parseBalance();
       refresh();
+    }).catch(function (err) {
+      if (finishRead('bs', version)) clearAll('读取余额表失败：' + err.message);
     });
   }
 
@@ -239,7 +265,10 @@
   /* ================= 试算表 / 报表 ================= */
 
   function loadStatement(file) {
+    var version = beginRead('st');
+    clearStatement('正在读取：' + file.name);
     readWorkbook(file).then(function (res) {
+      if (!finishRead('st', version)) return;
       if (!res.ok) { clearStatement('读不了：' + res.error); return; }
       var pick = pickStatementSheet(res.wb);
       if (!pick) {
@@ -267,6 +296,8 @@
       renderStatementSelectors();
       parseStatement();
       refresh();
+    }).catch(function (err) {
+      if (finishRead('st', version)) clearStatement('读取报表失败：' + err.message);
     });
   }
 
@@ -318,15 +349,33 @@
 
   /* ================= 明细表 ================= */
 
+  function clearDetail(message, requested) {
+    state.dt = null;
+    state.detailCmp = null;
+    state.dtRequested = requested;
+    $('dtInfo').textContent = message;
+    $('dtPanel').classList.add('hidden');
+    $('dtRemoveBtn').disabled = !requested;
+    clearResults();
+    refresh();
+  }
+
   function loadDetail(file) {
+    var version = beginRead('dt');
+    clearDetail('正在读取：' + file.name, true);
     readWorkbook(file).then(function (res) {
-      if (!res.ok) { $('dtInfo').textContent = '读不了：' + res.error; return; }
+      if (!finishRead('dt', version)) return;
+      if (!res.ok) { clearDetail('读不了：' + res.error + '。请重选，或明确移除明细表。', true); return; }
       setDetail(res.fileName, res.wb);
+    }).catch(function (err) {
+      if (finishRead('dt', version)) clearDetail('读取明细表失败：' + err.message + '。请重选，或明确移除明细表。', true);
     });
   }
 
   /** 认明细表：只留带数字的工作表 */
   function setDetail(fileName, wb) {
+    state.dtRequested = true;
+    $('dtRemoveBtn').disabled = false;
     var sheets = [];
     wb.SheetNames.forEach(function (name) {
       var rows = sheetRows(wb, name);
@@ -334,8 +383,8 @@
       if (info.numericCols.length) sheets.push({ name: name, rows: rows, info: info });
     });
     if (!sheets.length) {
-      $('dtInfo').textContent = '这个文件里没有带数字的工作表，不像明细表。';
-      state.dt = null; refresh(); return;
+      clearDetail('这个文件里没有带数字的工作表，不像明细表。请重选，或明确移除明细表。', true);
+      return;
     }
     state.dt = { fileName: fileName, sheets: sheets, colIndex: null };
     $('dtPanel').classList.remove('hidden');
@@ -374,7 +423,7 @@
 
   function renderDetail() {
     var box = $('detailBox');
-    if (!state.dt || !state.agg) { box.innerHTML = ''; return; }
+    if (!state.dt || !state.agg) { state.detailCmp = null; box.innerHTML = ''; return; }
     var rec = Core.reconcileDetail(state.dt.sheets, state.agg, { col: state.dt.colIndex });
     state.detailCmp = rec;
 
@@ -417,15 +466,12 @@
   /* ================= 刷新与渲染 ================= */
 
   function refresh() {
+    $('genInfo').textContent = '';
+    if (anyLoading()) { clearResults(); return; }
     if (!state.bs || !state.bs.parsed) {
       $('bsSummary').classList.add('hidden');
       // 没有可用的余额表：把下游全部清掉，别让上一份的差异表留在屏幕上
-      state.agg = null;
-      state.cmp = null;
-      $('statsBox').innerHTML = '';
-      $('diffBox').innerHTML = '';
-      $('unmappedBox').innerHTML = '';
-      $('genBtn').disabled = true;
+      clearResults();
       return;
     }
     var s = state.bs.stats;
@@ -443,12 +489,7 @@
         '<br>请在高级里改「表头所在行」，或确认这张表有没有「期末余额/借方/贷方」这类列。';
       $('genBtn').disabled = true;
       // 结论都下不了，下面那些差异表也必须清掉，否则红字上面还挂着绿色的「分毫不差」
-      state.agg = null;
-      state.cmp = null;
-      $('statsBox').innerHTML = '';
-      $('diffBox').innerHTML = '';
-      $('unmappedBox').innerHTML = '';
-      $('detailBox').innerHTML = '';
+      clearResults();
       return;
     }
 
@@ -503,7 +544,7 @@
     renderDiff();
     renderUnmapped();
     renderMapPanel();
-    $('genBtn').disabled = !(state.agg && state.cmp);
+    $('genBtn').disabled = !canExport();
   }
 
   function cell(k, v, u, cls) {
@@ -536,11 +577,12 @@
     var cmp = state.cmp;
     var skippedN = (state.bs.stats && state.bs.stats.skippedRows) || 0;
     var stBad = (state.st && state.st.parsed && (state.st.parsed.badRows || []).length) || 0;
-    var detailBad = state.detailCmp && (
+    var detailUnavailable = state.dtRequested && !state.dt;
+    var detailBad = detailUnavailable || (state.detailCmp && (
       (state.detailCmp.diffs || []).length ||
       (state.detailCmp.failed || []).length ||
       (state.detailCmp.onlyDetail || []).length ||
-      (state.detailCmp.onlyAgg || []).length);
+      (state.detailCmp.onlyAgg || []).length));
     if (!cmp.diffs.length && !cmp.matched.length && !cmp.singleSideCount) { box.innerHTML = '<p class="muted">没有可比的项目。</p>'; return; }
 
     var html = '<h3>差异（' + cmp.diffs.length + ' 项）</h3>';
@@ -571,7 +613,8 @@
       if (cmp.singleSideCount) whyNot.push('单边项目 ' + cmp.singleSideCount + ' 项');
       if (skippedN) whyNot.push('原表有 ' + skippedN + ' 行没有计入');
       if (stBad) whyNot.push('对方表有 ' + stBad + ' 行没有读到金额');
-      if (detailBad) whyNot.push('明细表这一级没勾平（见下方明细表结果）');
+      if (detailUnavailable) whyNot.push('已选择的明细表未成功读取，不能按两级结果代替三级');
+      else if (detailBad) whyNot.push('明细表这一级没勾平（见下方明细表结果）');
       if (!whyNot.length && cmp.gapCount) whyNot.push('有未映射或读不出的科目');
       html += '<div class="note warn">还没勾平：' + esc(whyNot.join('，') || '有未归入的项目') + '。</div>';
     }
@@ -797,6 +840,13 @@
     if (f) loadDetail(f);
   });
 
+  $('dtRemoveBtn').addEventListener('click', function () {
+    readVersion.dt++;
+    loading.dt = false;
+    $('dtFile').value = '';
+    clearDetail('已移除明细表，本次只做两级勾稽。', false);
+  });
+
   $('dtCol').addEventListener('change', function () {
     if (!state.dt) return;
     state.dt.colIndex = parseInt($('dtCol').value, 10);
@@ -843,7 +893,7 @@
   });
 
   $('genBtn').addEventListener('click', function () {
-    if (!state.agg || !state.cmp) return;
+    if (!canExport()) return;
     try {
       var out = Core.buildWorkbook(XLSX, buildBox());
       XLSX.writeFile(out.wb, out.fileName);
@@ -856,6 +906,9 @@
   /* ================= 示例数据 ================= */
 
   $('demoBtn').addEventListener('click', function () {
+    resetReads();
+    ['bsFile', 'stFile', 'dtFile'].forEach(function (id) { $(id).value = ''; });
+    clearResults();
     // 造一张迷你科目余额表 + 一张试算表，结构照真实导出，金额是编的
     var bs = [
       ['账户汇总表', null, null, null, null, null, null, null, null, null, null, null, null, null, null, null],
@@ -896,6 +949,8 @@
       rows: bs, header: Core.detectBalanceHeader(bs), parsed: null, level: 'leaf', origin: 0
     };
     parseBalance();
+    $('bsInfo').textContent = state.bs.fileName + ' · ' + state.bs.sheetName;
+    $('bsPanel').classList.remove('hidden');
     $('bsSheet').innerHTML = '<option>科目余额表</option>';
     $('bsHeaderRow').value = (state.bs.origin || 0) + state.bs.header.rowIndex + 1;
 
@@ -904,6 +959,7 @@
       rows: st, header: Core.detectStatementHeader(st), blockIndex: 0, colIndex: 0, parsed: null
     };
     $('stPanel').classList.remove('hidden');
+    $('stInfo').textContent = state.st.fileName + ' · ' + state.st.sheetName;
     renderStatementSelectors();
     parseStatement();
 
